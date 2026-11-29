@@ -164,6 +164,24 @@ fn steps(sn: &Snap) -> Vec<Step> {
                 dim(" failed"),
             ],
         ));
+        // A validator build that names each failure's signer also counts the trusted ones apart. A failure from a
+        // validator outside the trusted list never counts toward quorum, so only the trusted count is red; the line
+        // above then reads as a plain count.
+        if ind.metrics.contains_key("xrpl_validation_sig_fail_trusted_total") {
+            let failed = m("xrpl_proposal_sig_fail_total") + m("xrpl_validation_sig_fail_total");
+            let last = lines.len() - 1;
+            lines[last] = kv(
+                "signatures",
+                vec![
+                    ink(commas(m("xrpl_proposal_sig_ok_total") + m("xrpl_validation_sig_ok_total"))),
+                    dim(" verified · "),
+                    if failed == 0 { bold("0", p.good) } else { ink(commas(failed)) },
+                    dim(" failed · "),
+                    zero_good(m("xrpl_validation_sig_fail_trusted_total")),
+                    dim(" from trusted"),
+                ],
+            );
+        }
         lines.push(kv(
             "  enforce",
             if sig_on {

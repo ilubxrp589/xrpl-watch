@@ -23,12 +23,12 @@
 //!                                      N frames, one every S seconds, as DIR/frame_00001.ans … (for videos);
 //!                                      --fps F records F frames a second while the data is read every S
 //!   --page NAME                        start --once / --record (or the live screen) on a page: independence,
-//!                                      receipts, system, network, governance, deploys or reports
+//!                                      receipts, safety, system, network, governance, deploys or reports
 //!   --report DATE [--scroll N]         the daily-reports page with that day's report open (N lines down)
 //!   --menu                             --once / --record with the menu (key m) open over the page
 //!   --basic                            16 colours instead of 24-bit (old terminals)
 //!   keys: q quit · m the menu (every page, its key and what it shows) · Tab the next page · p pause; each page's
-//!         key opens it directly: 1 main · i independence · r receipts · s system · n network · g governance · d deploys
+//!         key opens it directly: 1 main · i independence · r receipts · k safety checks · s system · n network · g governance · d deploys
 //!         · l daily reports (↑ ↓ pick a day, Enter reads it, ↑ ↓ PgUp PgDn scroll, Esc back to the days)
 
 use std::collections::{BTreeMap, VecDeque};
@@ -49,6 +49,7 @@ use serde_json::{json, Value};
 
 mod independence;
 mod receipts;
+mod safety;
 mod system;
 mod network;
 mod governance;
@@ -1084,13 +1085,15 @@ enum Page {
     Governance,
     Deploys,
     Reports,
+    Safety,
 }
 
 /// Every page in the menu's order: the key that opens it, its name, and a line on what it shows.
-const PAGES: [(Page, char, &str, &str); 8] = [
+const PAGES: [(Page, char, &str, &str); 9] = [
     (Page::Main, '1', "Main", "the ledger tape, who writes the ledger, signing, the engine"),
     (Page::Independence, 'i', "Independence", "the road to a validator that needs no one else"),
     (Page::Receipts, 'r', "Receipts", "every difference since the validator started, fixed or open"),
+    (Page::Safety, 'k', "Safety checks", "rippled's 32 rules, checked after every transaction we write"),
     (Page::System, 's', "System", "{host} and the validator process, and {up} that feeds it"),
     (Page::Network, 'n', "Network", "peers, the upstream, consensus, how the world sees us"),
     (Page::Governance, 'g', "Governance", "amendments: majorities, votes, what we are ready for"),
@@ -1114,6 +1117,7 @@ impl Page {
         match a {
             Some("independence") => Page::Independence,
             Some("receipts") => Page::Receipts,
+            Some("safety") => Page::Safety,
             Some("system") => Page::System,
             Some("network") => Page::Network,
             Some("governance") => Page::Governance,
@@ -1127,7 +1131,8 @@ impl Page {
         match self {
             Page::Main => Page::Independence,
             Page::Independence => Page::Receipts,
-            Page::Receipts => Page::System,
+            Page::Receipts => Page::Safety,
+            Page::Safety => Page::System,
             Page::System => Page::Network,
             Page::Network => Page::Governance,
             Page::Governance => Page::Deploys,
@@ -1142,6 +1147,7 @@ fn draw(f: &mut Frame, g: &Shared, paused: bool, page: Page) {
     match page {
         Page::Independence => return independence::draw(f, g, paused),
         Page::Receipts => return receipts::draw(f, g, paused),
+        Page::Safety => return safety::draw(f, g, paused),
         Page::System => return system::draw(f, g, paused),
         Page::Network => return network::draw(f, g, paused),
         Page::Governance => return governance::draw(f, g, paused),

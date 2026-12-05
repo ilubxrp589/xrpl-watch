@@ -1317,6 +1317,23 @@ fn draw_tape(f: &mut Frame, r: Rect, g: &Shared) {
     f.render_widget(Paragraph::new(vec![Line::from(top), tick_line]), inner);
 }
 
+/// Which rippled release's rules our Rust engine follows ("3.5.0"), or "" when unknown. The validator's own `rules`
+/// field wins when it has one; otherwise the upstream feed's `live.rules` (set per deploy), trusted only while the feed's
+/// live commit is the commit the validator names itself with, so a swap in progress never shows the old build's rules.
+fn rust_rules(sn: &Snap) -> String {
+    let own = s(&sn.eng, &["rules"]);
+    if !own.is_empty() {
+        return own.to_string();
+    }
+    let live = &sn.feed.v["live"];
+    let (rules, main) = (s(live, &["rules"]), s(live, &["main"]));
+    let commit = sn.feed.version.as_deref().and_then(|v| v.rsplit_once('+')).map(|(_, c)| c).unwrap_or("");
+    if rules.is_empty() || main.is_empty() || commit.is_empty() || !(main.starts_with(commit) || commit.starts_with(main)) {
+        return String::new();
+    }
+    rules.to_string()
+}
+
 fn draw_roles(f: &mut Frame, r: Rect, g: &Shared) {
     let p = pal();
     let sn = &g.snap;
@@ -1359,15 +1376,25 @@ fn draw_roles(f: &mut Frame, r: Rect, g: &Shared) {
         dim(" · Stage 3 "),
         if b(ffi, &["stage3_enabled"]) { sp("ON", p.cpp) } else { dim("off") },
         dim(" · "),
-        sp(format!("libxrpl {ver}"), p.cpp),
     ];
-    if !ver.is_empty() && !net.is_empty() && ver != net {
-        strip.push(sp(format!(" ⚠ net {net}"), p.warn));
+    // Each row names the rippled release it follows (the Rust engine's rules, the C++ library's, the feed's xrpld),
+    // in one column, and the strip says which differs from the network.
+    let rules = rust_rules(sn);
+    let differs = |v: &str| !v.is_empty() && !net.is_empty() && v != net;
+    if differs(&rules) {
+        strip.push(sp(format!("✗ Rust {rules} ≠ network {net} "), p.bad));
     }
+    if differs(&ver) {
+        strip.push(sp(format!("⚠ checker {ver} ≠ network {net}"), p.warn));
+    } else {
+        strip.push(sp(format!("checker {ver}"), p.cpp));
+    }
+    let or_dash = |v: &str| if v.is_empty() { "—".to_string() } else { v.to_string() };
+    let cpp_name = if w == Writer::Cpp { "C++ core" } else { "C++ checker" };
     let lines = vec![
-        Line::from([vec![bold("Rust engine (ours)    ", p.rust)], rust].concat()),
-        Line::from([vec![bold(format!("C++ libxrpl {ver:<10}"), p.cpp)], cpp].concat()),
-        Line::from([vec![bold(format!("xrpld {} {net:<12}", up_name()), p.feed)], feed].concat()),
+        Line::from([vec![bold(format!("{:<13}", "Rust engine"), p.rust), sp(format!("{:<7}", or_dash(&rules)), p.rust)], rust].concat()),
+        Line::from([vec![bold(format!("{cpp_name:<13}"), p.cpp), sp(format!("{:<7}", or_dash(&ver)), p.cpp)], cpp].concat()),
+        Line::from([vec![bold(format!("{:<13}", format!("xrpld {}", up_name())), p.feed), sp(format!("{:<7}", or_dash(&net)), p.feed)], feed].concat()),
         Line::from(""),
         Line::from(strip),
     ];
@@ -1523,13 +1550,16 @@ fn draw_rust(f: &mut Frame, r: Rect, g: &Shared) {
     let sn = &g.snap;
     let ns = &sn.eng["native_shadow"];
     let w = writer_mode(sn);
-    let (title, color) = match w {
-        Writer::RustWriting => ("RUST ENGINE — ACTIVELY WRITING STATE", p.rust),
-        Writer::RustLoading => ("RUST ENGINE — LOADING (writes when loaded)", p.warn),
-        Writer::RustBreaker => ("RUST ENGINE — WRITER OFF (breaker)", p.bad),
-        _ => ("RUST ENGINE — shadow (checks beside the writer)", p.rust),
+    let (state, color) = match w {
+        Writer::RustWriting => ("ACTIVELY WRITING STATE", p.rust),
+        Writer::RustLoading => ("LOADING (writes when loaded)", p.warn),
+        Writer::RustBreaker => ("WRITER OFF (breaker)", p.bad),
+        _ => ("shadow (checks beside the writer)", p.rust),
     };
+    let rules = rust_rules(sn);
+    let title = if rules.is_empty() { format!("RUST ENGINE — {state}") } else { format!("RUST ENGINE · {rules} RULES — {state}") };
     let block = panel(vec![bold(title, color), dim(" [OURS]")], color);
+    let cver = s(&sn.eng["ffi_verifier"], &["libxrpl_version"]);
     let wn = u(ns, &["writer", "native"]);
     let wu = u(ns, &["writer", "unready"]);
     let wr = u(ns, &["writer", "refused"]);
@@ -1568,6 +1598,7 @@ fn draw_rust(f: &mut Frame, r: Rect, g: &Shared) {
     lines.push(Line::from(vec![
         label("vs C++"),
         sp(format!("{}/{} ledgers agree byte-for-byte", commas(tv(g, "fm", fm)), commas(led)), if dv > 0 { p.warn } else { p.good }),
+        if cver.is_empty() { dim("") } else { dim(format!(" (checker on {cver})")) },
         if km + ke + kb > 0 { sp(format!(" · keys −{km} +{ke} ≠{kb}"), p.warn) } else { dim("") },
     ]));
     match sn.receipts {
